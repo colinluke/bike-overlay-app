@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import YouTube from 'react-youtube';
 import { searchYouTube } from './youtubeService';
+import { useCyclingData } from './context/CyclingDataContext';
 
 const SHORTCUTS = [
   { label: 'Select a quick search...', query: '' },
@@ -18,16 +19,15 @@ const HR_ZONES = [
   { name: 'ZONE 5', min: 159, max: 999, color: '#ef4444' },
 ];
 
-function getZone(hr, maxHr) {
+function getZone(hr) {
   if (hr <= 0) return null;
   return HR_ZONES.find(z => hr >= z.min && hr < z.max) || HR_ZONES[HR_ZONES.length - 1];
 }
 
 export default function App() {
-  const [heartRate, setHeartRate] = useState(0);
-  const [maxHr, setMaxHr] = useState(190);
-  const [bluetoothDevice, setBluetoothDevice] = useState(null);
-  const [isConnecting, setIsConnecting] = useState(false);
+  // Unified cycling data (HR / cadence / speed) comes from the context provider.
+  const { heartRate, cadence, speed, bluetoothDevice, isCscConnected, deskDebugging, setDeskDebugging, connectHeartRateMonitor, connectCadenceSensor } = useCyclingData();
+
   const [currentVideoId, setCurrentVideoId] = useState('hOz6M1Y8JgE');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -63,26 +63,7 @@ export default function App() {
     }
   };
 
-  const connectHRM = async () => {
-    if (isConnecting) return;
-    setIsConnecting(true);
-    try {
-      const device = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
-      setBluetoothDevice(device);
-      const server = await device.gatt.connect();
-      const service = await server.getPrimaryService('heart_rate');
-      const characteristic = await service.getCharacteristic('heart_rate_measurement');
-      await characteristic.startNotifications();
-      characteristic.addEventListener('characteristicvaluechanged', (event) => {
-        const val = event.target.value;
-        const flags = val.getUint8(0);
-        setHeartRate(flags & 0x01 ? val.getUint16(1, true) : val.getUint8(1));
-      });
-      device.addEventListener('gattserverdisconnected', () => { setBluetoothDevice(null); setHeartRate(0); });
-    } catch (e) { console.error(e); } finally { setIsConnecting(false); }
-  };
-
-  const zone = getZone(heartRate, maxHr);
+  const zone = getZone(heartRate);
 
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#000', fontFamily: 'system-ui, sans-serif' }}>
@@ -98,7 +79,9 @@ export default function App() {
               {SHORTCUTS.map((sc, i) => <option key={i} value={sc.query}>{sc.label}</option>)}
             </select>
             <button onClick={() => setIsPanelOpen(!isPanelOpen)} style={{ padding: '12px 24px', borderRadius: '10px', border: 'none', background: '#2196f3', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}>🔍 Search Feed</button>
-            <button onClick={connectHRM} style={{ padding: '12px 24px', borderRadius: '10px', border: 'none', background: bluetoothDevice ? '#4caf50' : '#e91e63', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}>{bluetoothDevice ? '❤️ HRM Active' : '🔗 Link HRM'}</button>
+            <button onClick={connectHeartRateMonitor} style={{ padding: '12px 24px', borderRadius: '10px', border: 'none', background: bluetoothDevice ? '#4caf50' : '#e91e63', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}>{bluetoothDevice ? '❤️ HRM Active' : '🔗 Link HRM'}</button>
+            <button onClick={connectCadenceSensor} style={{ padding: '12px 24px', borderRadius: '10px', border: 'none', background: isCscConnected ? '#4caf50' : '#9c27b0', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}>{isCscConnected ? '🚴 CSC Active' : '🔗 Link CSC'}</button>
+            <button onClick={() => setDeskDebugging(!deskDebugging)} style={{ padding: '12px 24px', borderRadius: '10px', border: 'none', background: deskDebugging ? '#ff9800' : '#607d8b', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}>{deskDebugging ? '🎛 Desk Debug: ON' : '🎛 Desk Debug: OFF'}</button>
             <input type="number" value={maxHr} onChange={e => setMaxHr(Number(e.target.value))} min="100" max="220" style={{ width: '60px', padding: '12px', borderRadius: '10px', border: 'none', background: '#222', color: '#fff', fontSize: '1rem', fontWeight: 'bold', textAlign: 'center' }} title="Max HR" />
           </div>
           <div style={{ textAlign: 'right', textShadow: '2px 2px 10px rgba(0,0,0,0.9)' }}>
@@ -117,8 +100,8 @@ export default function App() {
         </div>
 
         <div style={{ display: 'flex', gap: '5vw', background: 'rgba(0, 0, 0, 0.7)', padding: '25px 45px', borderRadius: '24px', backdropFilter: 'blur(10px)', width: 'fit-content' }}>
-          <div><span style={{ fontSize: '1.1rem', opacity: 0.6, fontWeight: 'bold' }}>CADENCE</span><span style={{ fontSize: '3.5rem', fontWeight: '900', fontFamily: 'monospace' }}>-- <span style={{ fontSize: '1.5rem', fontWeight: 'normal' }}>rpm</span></span></div>
-          <div style={{ borderLeft: '1px solid rgba(255,255,255,0.2)', paddingLeft: '5vw' }}><span style={{ fontSize: '1.1rem', opacity: 0.6, fontWeight: 'bold' }}>POWER</span><span style={{ fontSize: '3.5rem', fontWeight: '900', fontFamily: 'monospace' }}>-- <span style={{ fontSize: '1.5rem', fontWeight: 'normal' }}>W</span></span></div>
+          <div><span style={{ fontSize: '1.1rem', opacity: 0.6, fontWeight: 'bold' }}>CADENCE</span><span style={{ fontSize: '3.5rem', fontWeight: '900', fontFamily: 'monospace' }}>{cadence > 0 ? Math.round(cadence) : '--'} <span style={{ fontSize: '1.5rem', fontWeight: 'normal' }}>rpm</span></span></div>
+          <div style={{ borderLeft: '1px solid rgba(255,255,255,0.2)', paddingLeft: '5vw' }}><span style={{ fontSize: '1.1rem', opacity: 0.6, fontWeight: 'bold' }}>SPEED</span><span style={{ fontSize: '3.5rem', fontWeight: '900', fontFamily: 'monospace' }}>{speed > 0 ? Math.round(speed * 10) / 10 : '--'} <span style={{ fontSize: '1.5rem', fontWeight: 'normal' }}>mph</span></span></div>
         </div>
       </div>
 
