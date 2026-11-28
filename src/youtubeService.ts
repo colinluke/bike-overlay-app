@@ -1,4 +1,11 @@
-export const searchYouTube = async (query) => {
+// Define the shape of the data objects your scraper outputs
+export interface YouTubeVideoResult {
+  id: string;
+  title: string;
+}
+
+// Explicitly type the return signature as a Promise holding our array structure
+export const searchYouTube = async (query: string): Promise<YouTubeVideoResult[]> => {
     if (!query) return [];
 
     try {
@@ -16,15 +23,14 @@ export const searchYouTube = async (query) => {
         const idMatches = [...htmlText.matchAll(idRegex)];
         const titleMatches = [...htmlText.matchAll(titleRegex)];
 
-        const results = [];
-        const seen = new Set();
+        // 🛠️ FIX: Explicitly type your results array to expect your structural data shape
+        const results: YouTubeVideoResult[] = [];
+        const seen = new Set<string>();
 
         for (let i = 0; i < idMatches.length; i++) {
-            // 🛠️ FIX: Changed the variable name from idMatches to a clean, isolated 'id'
             const id = idMatches[i] && idMatches[i][1] ? idMatches[i][1] : null;
             const title = titleMatches[i] && titleMatches[i][1] ? titleMatches[i][1] : "YouTube Video";
 
-            // Now your check for 'id' references the correct variable!
             if (id && !seen.has(id)) {
                 seen.add(id);
                 results.push({ id, title });
